@@ -1,0 +1,833 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>請求書 → Excel変換ツール</title>
+<style>
+  :root {
+    --main-color: #2b5c8a;
+    --bg-color: #f4f6f8;
+    --border-color: #d5dbe0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", "Meiryo", "Hiragino Kaku Gothic ProN", sans-serif;
+    margin: 0;
+    background: var(--bg-color);
+    color: #222;
+  }
+  header {
+    background: var(--main-color);
+    color: #fff;
+    padding: 18px 28px;
+  }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; opacity: 0.9; }
+  main {
+    max-width: 1400px;
+    margin: 24px auto;
+    padding: 0 20px 60px;
+  }
+  .panel {
+    background: #fff;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .panel h2 {
+    margin-top: 0;
+    font-size: 16px;
+    border-left: 4px solid var(--main-color);
+    padding-left: 8px;
+  }
+  .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  button {
+    background: var(--main-color);
+    color: #fff;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover { background: #1e4666; }
+  button:disabled { background: #9aa7b0; cursor: not-allowed; }
+  button.secondary { background: #6c757d; }
+  button.secondary:hover { background: #545b62; }
+  input[type="file"] { display: none; }
+  .note {
+    font-size: 12.5px;
+    color: #555;
+    line-height: 1.6;
+  }
+  .note strong { color: #b23; }
+  #status { font-size: 13px; color: #444; white-space: pre-wrap; margin-top: 10px; }
+  progress { width: 100%; height: 10px; margin-top: 8px; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 13px;
+    background: #fff;
+  }
+  th, td {
+    border: 1px solid var(--border-color);
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #eaf0f5;
+    position: sticky;
+    top: 0;
+    white-space: nowrap;
+  }
+  td[contenteditable="true"] {
+    min-width: 90px;
+  }
+  td[contenteditable="true"]:focus {
+    outline: 2px solid var(--main-color);
+    background: #fffdf0;
+  }
+  .table-wrap {
+    max-height: 560px;
+    overflow: auto;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+  }
+  .col-file { color: #777; font-size: 12px; max-width: 220px; word-break: break-all; }
+  .col-remark { color: #b23; font-size: 12px; max-width: 180px; }
+  .row-actions button {
+    padding: 3px 8px;
+    font-size: 12px;
+    background: #c0392b;
+  }
+  .row-actions button:hover { background: #922b21; }
+  footer {
+    text-align: center;
+    font-size: 12px;
+    color: #888;
+    padding: 20px 0 40px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>請求書 → Excel変換ツール</h1>
+  <p>フォルダ内の請求書ファイル（PDF / Excel・CSV / Word・テキスト）から項目を自動抽出し、Excel表としてダウンロードします。すべての処理はこのブラウザ内で完結し、外部サーバーへファイルは送信されません。</p>
+</header>
+
+<main>
+
+  <div class="panel">
+    <h2>1. フォルダを選択</h2>
+    <div class="controls">
+      <button id="btnSelectFolder">フォルダを選択...</button>
+      <input type="file" id="folderInput" webkitdirectory directory multiple />
+      <span id="folderSummary" class="note"></span>
+    </div>
+    <p class="note">
+      対応形式：PDF (.pdf) / Excel (.xlsx, .xls) / CSV (.csv) / Word (.docx) / テキスト (.txt)。<br>
+      ※ 古い形式の Word (.doc) や画像スキャンのみの PDF は文字を読み取れません。<br>
+      ※ 抽出結果は自動判定のため誤りを含む場合があります。表は直接クリックして修正できます（Excel出力前に必ずご確認ください）。<br>
+      ※ 読み取れなかった項目は空欄になります。
+    </p>
+  </div>
+
+  <div class="panel">
+    <h2>2. 読み込み状況</h2>
+    <div class="controls">
+      <button id="btnProcess" disabled>読み込み・抽出を実行</button>
+      <button id="btnClear" class="secondary">クリア</button>
+    </div>
+    <progress id="progressBar" value="0" max="1" style="display:none;"></progress>
+    <div id="status">フォルダを選択してください。</div>
+  </div>
+
+  <div class="panel">
+    <h2>3. 抽出結果（クリックして編集可能）</h2>
+    <div class="controls" style="margin-bottom:12px;">
+      <button id="btnAddRow" class="secondary">行を追加</button>
+      <button id="btnDownload" disabled>Excelダウンロード</button>
+      <span class="note">列：ファイル名 / 取引先 / 請求日 / 請求額 / 消費税額 / 振込・引落 / 支払希望日 / 摘要 / 備考</span>
+    </div>
+    <div class="table-wrap">
+      <table id="resultTable">
+        <thead>
+          <tr>
+            <th>ファイル名</th>
+            <th>取引先</th>
+            <th>請求日</th>
+            <th>請求額</th>
+            <th>消費税額</th>
+            <th>振込・引落</th>
+            <th>支払希望日</th>
+            <th>摘要</th>
+            <th>備考</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="resultBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<footer>請求書 → Excel変換ツール（スタンドアロン版・単一HTMLファイル）</footer>
+
+<!-- ==================== 外部ライブラリ（オフライン動作のため埋め込み） ==================== -->
+<script>/* ---- pdf.js ---- */__PDFJS__</script>
+<script type="javascript/worker" id="pdf-worker-src">__PDFWORKER__</script>
+<script>/* ---- JSZip (docx parsing) ---- */__JSZIP__</script>
+<script>/* ---- xlsx.js (SheetJS) ---- */__XLSX__</script>
+
+<!-- ==================== アプリ本体 ==================== -->
+<script>
+(function () {
+  "use strict";
+
+  // pdf.js worker をインライン埋め込みから Blob URL 化して設定
+  try {
+    var workerSrcText = document.getElementById("pdf-worker-src").textContent;
+    var workerBlob = new Blob([workerSrcText], { type: "text/javascript" });
+    var workerUrl = URL.createObjectURL(workerBlob);
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+  } catch (e) {
+    console.error("pdf.worker の初期化に失敗しました", e);
+  }
+
+  var COLUMNS = ["fileName", "vendor", "invoiceDate", "amount", "tax", "paymentMethod", "dueDate", "summary", "remark"];
+
+  var state = {
+    files: [],
+    rows: []
+  };
+
+  var el = {
+    btnSelectFolder: document.getElementById("btnSelectFolder"),
+    folderInput: document.getElementById("folderInput"),
+    folderSummary: document.getElementById("folderSummary"),
+    btnProcess: document.getElementById("btnProcess"),
+    btnClear: document.getElementById("btnClear"),
+    btnDownload: document.getElementById("btnDownload"),
+    btnAddRow: document.getElementById("btnAddRow"),
+    status: document.getElementById("status"),
+    progressBar: document.getElementById("progressBar"),
+    resultBody: document.getElementById("resultBody")
+  };
+
+  var SUPPORTED_EXT = ["pdf", "xlsx", "xls", "csv", "docx", "doc", "txt"];
+
+  el.btnSelectFolder.addEventListener("click", function () {
+    el.folderInput.click();
+  });
+
+  el.folderInput.addEventListener("change", function (e) {
+    var all = Array.from(e.target.files || []);
+    var files = all.filter(function (f) {
+      var ext = getExt(f.name);
+      return SUPPORTED_EXT.indexOf(ext) !== -1;
+    });
+    state.files = files;
+    if (files.length === 0) {
+      el.folderSummary.textContent = "対応する形式のファイルが見つかりませんでした（" + all.length + " 件中）。";
+      el.btnProcess.disabled = true;
+    } else {
+      el.folderSummary.textContent = files.length + " 件のファイルを検出しました（対象外 " + (all.length - files.length) + " 件を除く）。";
+      el.btnProcess.disabled = false;
+    }
+    el.status.textContent = "「読み込み・抽出を実行」を押してください。";
+  });
+
+  el.btnClear.addEventListener("click", function () {
+    state.files = [];
+    state.rows = [];
+    el.folderInput.value = "";
+    el.folderSummary.textContent = "";
+    el.status.textContent = "フォルダを選択してください。";
+    el.btnProcess.disabled = true;
+    el.btnDownload.disabled = true;
+    el.progressBar.style.display = "none";
+    renderTable();
+  });
+
+  el.btnAddRow.addEventListener("click", function () {
+    state.rows.push(emptyRow(""));
+    renderTable();
+  });
+
+  el.btnProcess.addEventListener("click", function () {
+    runProcessing();
+  });
+
+  el.btnDownload.addEventListener("click", function () {
+    downloadExcel();
+  });
+
+  function getExt(name) {
+    var m = /\.([a-zA-Z0-9]+)$/.exec(name);
+    return m ? m[1].toLowerCase() : "";
+  }
+
+  function emptyRow(fileName) {
+    return {
+      fileName: fileName || "",
+      vendor: "",
+      invoiceDate: "",
+      amount: "",
+      tax: "",
+      paymentMethod: "",
+      dueDate: "",
+      summary: "",
+      remark: ""
+    };
+  }
+
+  function setStatus(text) {
+    el.status.textContent = text;
+  }
+
+  async function runProcessing() {
+    el.btnProcess.disabled = true;
+    el.btnDownload.disabled = true;
+    state.rows = [];
+    var files = state.files;
+    el.progressBar.style.display = "block";
+    el.progressBar.max = files.length;
+    el.progressBar.value = 0;
+
+    var log = [];
+
+    for (var i = 0; i < files.length; i++) {
+      var file = files[i];
+      setStatus("処理中 (" + (i + 1) + " / " + files.length + ")：" + file.webkitRelativePath || file.name);
+      try {
+        var newRows = await processFile(file);
+        state.rows = state.rows.concat(newRows);
+      } catch (err) {
+        console.error("処理エラー:", file.name, err);
+        var r = emptyRow(file.webkitRelativePath || file.name);
+        r.remark = "読み込みエラー: " + (err && err.message ? err.message : String(err));
+        state.rows.push(r);
+        log.push(file.name + ": " + (err && err.message ? err.message : String(err)));
+      }
+      el.progressBar.value = i + 1;
+      renderTable();
+      // UIを固まらせないための小休止
+      await new Promise(function (r) { setTimeout(r, 0); });
+    }
+
+    setStatus(
+      "完了しました。" + files.length + " ファイルを処理し、" + state.rows.length + " 行を抽出しました。" +
+      (log.length ? "\n" + log.length + " 件でエラーが発生しました。詳細はブラウザのコンソールをご確認ください。" : "") +
+      "\n内容を確認し、必要に応じて表を直接編集してから Excel をダウンロードしてください。"
+    );
+    el.btnProcess.disabled = false;
+    el.btnDownload.disabled = state.rows.length === 0;
+  }
+
+  async function processFile(file) {
+    var ext = getExt(file.name);
+    var displayName = file.webkitRelativePath || file.name;
+
+    if (ext === "pdf") {
+      var text = await extractPdfText(file);
+      return [extractFieldsFromText(text, displayName)];
+    }
+    if (ext === "docx") {
+      var text = await extractDocxText(file);
+      return [extractFieldsFromText(text, displayName)];
+    }
+    if (ext === "doc") {
+      var r = emptyRow(displayName);
+      r.remark = "旧形式(.doc)は非対応です。Wordで.docxに変換してください。";
+      return [r];
+    }
+    if (ext === "txt") {
+      var txt = await file.text();
+      return [extractFieldsFromText(txt, displayName)];
+    }
+    if (ext === "xlsx" || ext === "xls" || ext === "csv") {
+      return extractFromSpreadsheet(file, displayName);
+    }
+    var rr = emptyRow(displayName);
+    rr.remark = "非対応の形式です。";
+    return [rr];
+  }
+
+  async function extractPdfText(file) {
+    var buf = await file.arrayBuffer();
+    var loadingTask = window.pdfjsLib.getDocument({ data: buf });
+    var pdf = await loadingTask.promise;
+    var text = "";
+    for (var p = 1; p <= pdf.numPages; p++) {
+      var page = await pdf.getPage(p);
+      var content = await page.getTextContent();
+      var lineMap = {};
+      content.items.forEach(function (item) {
+        var y = Math.round(item.transform[5]);
+        if (!lineMap[y]) lineMap[y] = [];
+        lineMap[y].push({ x: item.transform[4], str: item.str });
+      });
+      var ys = Object.keys(lineMap).map(Number).sort(function (a, b) { return b - a; });
+      ys.forEach(function (y) {
+        var items = lineMap[y].sort(function (a, b) { return a.x - b.x; });
+        text += items.map(function (it) { return it.str; }).join(" ") + "\n";
+      });
+      text += "\n";
+    }
+    return text;
+  }
+
+  var XML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+  function decodeXmlEntities(s) {
+    return s.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g, function (m, ent) {
+      if (XML_ENTITIES[ent]) return XML_ENTITIES[ent];
+      if (ent[0] === "#") {
+        var code = ent[1] === "x" ? parseInt(ent.slice(2), 16) : parseInt(ent.slice(1), 10);
+        return String.fromCodePoint(code);
+      }
+      return m;
+    });
+  }
+
+  async function extractDocxText(file) {
+    var buf = await file.arrayBuffer();
+    var zip = await window.JSZip.loadAsync(buf);
+    var entry = zip.file("word/document.xml");
+    if (!entry) throw new Error("word/document.xml が見つかりません。");
+    var xml = await entry.async("string");
+
+    // 段落区切りごとに改行し、表セル区切りにはタブを入れて可読テキスト化する
+    xml = xml.replace(/<\/w:p>/g, "\n").replace(/<\/w:tc>/g, "\t");
+    return extractDocxTextOrdered(xml);
+  }
+
+  function extractDocxTextOrdered(xml) {
+    var out = [];
+    var tokenRe = /<w:t[^>]*>([\s\S]*?)<\/w:t>|(\n)|(\t)/g;
+    var m;
+    while ((m = tokenRe.exec(xml)) !== null) {
+      if (m[1] !== undefined) out.push(decodeXmlEntities(m[1]));
+      else if (m[2] !== undefined) out.push("\n");
+      else if (m[3] !== undefined) out.push("\t");
+    }
+    return out.join("");
+  }
+
+  async function extractFromSpreadsheet(file, displayName) {
+    var buf = await file.arrayBuffer();
+    var wb = window.XLSX.read(buf, { type: "array" });
+    var rows = [];
+
+    for (var s = 0; s < wb.SheetNames.length; s++) {
+      var sheetName = wb.SheetNames[s];
+      var sheet = wb.Sheets[sheetName];
+      var json = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
+      if (json.length === 0) continue;
+
+      var headerRowIdx = findHeaderRow(json);
+      if (headerRowIdx !== -1) {
+        var headerMap = mapHeaderColumns(json[headerRowIdx]);
+        if (Object.keys(headerMap).length >= 2) {
+          for (var ri = headerRowIdx + 1; ri < json.length; ri++) {
+            var dataRow = json[ri];
+            if (!dataRow || dataRow.every(function (c) { return String(c).trim() === ""; })) continue;
+            var row = emptyRow(displayName + (wb.SheetNames.length > 1 ? " [" + sheetName + "]" : ""));
+            Object.keys(headerMap).forEach(function (colIdx) {
+              var field = headerMap[colIdx];
+              var val = dataRow[colIdx];
+              if (val === undefined || val === null) val = "";
+              val = String(val).trim();
+              if (field === "invoiceDate" || field === "dueDate") val = normalizeDate(val) || val;
+              row[field] = val;
+            });
+            rows.push(row);
+          }
+          continue;
+        }
+      }
+
+      // ヘッダー行が見つからない場合はシート全体をテキスト化して汎用抽出
+      var csvText = window.XLSX.utils.sheet_to_csv(sheet);
+      if (csvText.trim() !== "") {
+        rows.push(extractFieldsFromText(csvText, displayName + (wb.SheetNames.length > 1 ? " [" + sheetName + "]" : "")));
+      }
+    }
+
+    if (rows.length === 0) {
+      var r = emptyRow(displayName);
+      r.remark = "有効なデータが見つかりませんでした。";
+      rows.push(r);
+    }
+    return rows;
+  }
+
+  var HEADER_KEYWORDS = {
+    vendor: ["取引先", "支払先", "請求元", "会社名", "仕入先", "業者名", "取引先名"],
+    invoiceDate: ["請求日", "発行日", "請求書発行日"],
+    amount: ["御請求額", "請求額", "請求金額", "合計金額", "税込金額", "金額", "合計"],
+    tax: ["消費税額", "消費税", "税額"],
+    paymentMethod: ["振込・引落", "振込引落", "支払方法", "支払区分", "決済方法"],
+    dueDate: ["支払希望日", "支払期日", "支払期限", "お支払期日", "振込期限", "支払日", "振替日"],
+    summary: ["摘要", "件名", "内容", "備考"]
+  };
+
+  function findHeaderRow(json) {
+    var limit = Math.min(json.length, 5);
+    for (var i = 0; i < limit; i++) {
+      var cells = json[i].map(function (c) { return String(c).trim(); });
+      var hits = 0;
+      cells.forEach(function (c) {
+        Object.keys(HEADER_KEYWORDS).forEach(function (field) {
+          if (HEADER_KEYWORDS[field].indexOf(c) !== -1) hits++;
+        });
+      });
+      if (hits >= 2) return i;
+    }
+    return -1;
+  }
+
+  function mapHeaderColumns(headerRow) {
+    var map = {};
+    var usedFields = {};
+    headerRow.forEach(function (cell, idx) {
+      var text = String(cell).trim();
+      if (!text) return;
+      Object.keys(HEADER_KEYWORDS).forEach(function (field) {
+        if (usedFields[field]) return;
+        if (HEADER_KEYWORDS[field].indexOf(text) !== -1) {
+          map[idx] = field;
+          usedFields[field] = true;
+        }
+      });
+    });
+    return map;
+  }
+
+  // ---- 汎用テキストからの項目抽出（PDF / Word / txt / 非定型Excel 共通） ----
+  //
+  // PDFの請求書は「御　支　払　希　望　日」のように見出しの文字と文字の間に
+  // 本物の空白文字が埋め込まれている（字間装飾）ことが多く、単純な文字列
+  // 一致ではラベルを検出できない。そのため各ラベルは1文字ずつの間に任意の
+  // 空白を許容するパターンに変換して照合する。また、ラベルとその値が別の
+  // 行に分かれている表形式のPDFにも対応している。
+
+  var LABELS = {
+    vendor: ["取引先名", "取引先", "支払先名", "支払先", "請求元", "御請求元", "発行元", "仕入先名", "仕入先"],
+    invoiceDate: ["請求日", "発行日", "請求書発行日", "御請求日"],
+    amount: ["御請求額", "御請求金額", "ご請求金額", "請求金額", "請求額", "合計金額", "税込合計", "総合計", "お支払金額", "ご利用金額", "合計"],
+    tax: ["消費税額", "内消費税", "消費税", "税額"],
+    dueDate: ["御支払期日", "お支払期日", "支払期日", "支払期限", "振込期限", "支払希望日", "御支払希望日", "お支払日", "御支払期限", "振替日", "お振込期限"],
+    summary: ["摘要", "件名", "品目", "商品名", "内容"]
+  };
+
+  function extractFieldsFromText(text, fileName) {
+    var row = emptyRow(fileName);
+    text = text.replace(/\r\n?/g, "\n");
+
+    row.vendor = pickVendor(text);
+    row.invoiceDate = pickLabeledDate(text, LABELS.invoiceDate);
+    row.amount = pickAmountField(text, LABELS.amount);
+    row.tax = pickAmountField(text, LABELS.tax);
+
+    if (!row.amount || !row.tax) {
+      var arithmetic = pickTaxAndAmountByArithmetic(text);
+      if (arithmetic) {
+        if (!row.amount) row.amount = arithmetic.amount;
+        if (!row.tax) row.tax = arithmetic.tax;
+      }
+    }
+
+    row.dueDate = pickLabeledDate(text, LABELS.dueDate);
+    row.paymentMethod = pickPaymentMethod(text);
+    row.summary = pickLabeledText(text, LABELS.summary);
+
+    if (!row.invoiceDate) {
+      var anyDate = normalizeDate(firstDateInText(text));
+      if (anyDate) row.invoiceDate = anyDate;
+    }
+
+    // 主要項目が何ひとつ取れていない場合、テキストが全く抽出できなかった
+    // （画像スキャンPDFなど）か、フォント破損などで文字化けしている
+    // 可能性があるため、その旨をわかるようにしておく
+    if (!row.vendor && !row.invoiceDate && !row.amount && !row.dueDate) {
+      var plain = text.replace(/\s/g, "");
+      if (plain.length === 0) {
+        row.remark = "PDFから文字を抽出できませんでした（画像のみのPDFの可能性があります）。内容をご確認ください。";
+      } else if (plain.length > 80) {
+        row.remark = "文字を正しく読み取れていない可能性があります（画像PDFや特殊なフォントなど）。内容をご確認ください。";
+      }
+    }
+
+    return row;
+  }
+
+  var COMPANY_SUFFIX_RE = "(?:株式会社|有限会社|合同会社|合資会社|合名会社|一般社団法人|公益社団法人|一般財団法人|事務所|商店|工業|商会|事業協同組合)";
+
+  function pickVendor(text) {
+    var lines = text.split("\n");
+    var candidateRe = new RegExp("[^\\s\\n]{1,20}?" + COMPANY_SUFFIX_RE + "|" + COMPANY_SUFFIX_RE + "[^\\s\\n]{1,20}");
+    for (var i = 0; i < lines.length; i++) {
+      var m = lines[i].match(candidateRe);
+      if (!m) continue;
+      var name = m[0].trim();
+      if (!name) continue;
+
+      // 直後の行を、別の会社名が現れるまで（最大4行）確認し、その間に
+      // 「御中」「様」があれば宛先（自社）の記載ブロックとみなして除外する。
+      // 2カラムレイアウトのPDFでは宛先ブロックと発行元ブロックが同じ行の
+      // 左右に混ざって再構成されることがあるため、同一行だけでは判定できない。
+      // 一方で無関係な別会社のブロックまで巻き込まないよう、次の会社名が
+      // 出てきた時点で確認を打ち切る。
+      var excluded = false;
+      for (var j = i; j < Math.min(i + 4, lines.length); j++) {
+        if (j > i) {
+          var other = lines[j].match(candidateRe);
+          if (other && other[0].trim() !== name) break;
+        }
+        if (/御中|様/.test(lines[j])) { excluded = true; break; }
+      }
+      if (excluded) continue;
+      return name;
+    }
+    return "";
+  }
+
+  function pickPaymentMethod(text) {
+    var hasTransfer = new RegExp(spacedLabel("振込") + "|" + spacedLabel("振り込み") + "|" + spacedLabel("銀行振込")).test(text);
+    var hasDebit = new RegExp(spacedLabel("口座振替") + "|" + spacedLabel("引落") + "|" + spacedLabel("口座引落") + "|" + spacedLabel("振替")).test(text);
+    if (hasTransfer && hasDebit) return "振込・引落";
+    if (hasTransfer) return "振込";
+    if (hasDebit) return "引落";
+    return "";
+  }
+
+  function escapeRegExp(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  // 見出しの字間装飾（例:「御 支 払 希 望 日」）に対応するため、
+  // ラベルの各文字の間に任意の空白を許容するパターンを組み立てる
+  function spacedLabel(label) {
+    return Array.from(label).map(escapeRegExp).join("\\s*");
+  }
+
+  function pickLabeledText(text, labels) {
+    for (var i = 0; i < labels.length; i++) {
+      var label = spacedLabel(labels[i]);
+      // ラベル： 値  /  ラベル : 値  / ラベル\n値  / ラベル(空白)値
+      var re = new RegExp(label + "\\s*[:：]?\\s*([^\\n]{1,60})", "");
+      var m = text.match(re);
+      if (m && m[1]) {
+        var val = m[1].trim();
+        val = val.replace(/^[\s:：]+/, "");
+        if (val) return val;
+      }
+    }
+    return "";
+  }
+
+  // ラベルと値が同じ行にある場合だけでなく、改行をまたいで次の行の
+  // 先頭付近に値がある場合（表形式のPDFで多い）にも対応するための許容幅
+  var CROSS_LINE_GAP = "[\\s\\S]{0,25}?";
+
+  // 「消費税(10%)」のように税率のパーセント表記が直後にあるケースで
+  // 誤って「10」を金額として拾わないよう、3桁区切りのカンマ付き数値、
+  // または4桁以上の数値のみを対象とし、直後に % ％ が続く場合は除外する
+  var AMOUNT_NUMBER_SRC = "(-?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{4,}))(?![0-9%％])";
+
+  function pickLabeledAmountSingle(text, label) {
+    var re = new RegExp(spacedLabel(label) + CROSS_LINE_GAP + "[¥￥\\\\]?\\s*" + AMOUNT_NUMBER_SRC + "\\s*(?:円)?", "");
+    var m = text.match(re);
+    if (m && m[1]) {
+      var num = m[1].replace(/,/g, "");
+      if (/^-?\d+$/.test(num) && num !== "0") return Math.abs(Number(num)).toLocaleString("ja-JP");
+    }
+    return "";
+  }
+
+  // ラベルごとに「見出し行と数値行が分かれた表形式での一致」→
+  // 「同一/近接行での直接一致」の順に試し、次のラベルに進む前に
+  // 両方式を試す。表形式一致を先に試すのは、離れた位置に同じラベルが
+  // 複数回出現する書式（例:税率別の内訳表）で、直接一致（近くの数値を
+  // 単純に拾う方式）が列位置を無視して間違った列の数値まで探索を
+  // 延長してしまうのを防ぐため。また、先に汎用的な「請求金額」などが
+  // 無関係な複合語（例:「AWS請求金額」）に誤って一致するのも防げる。
+  function pickAmountField(text, labels) {
+    for (var i = 0; i < labels.length; i++) {
+      var table = pickFromColumnTable(text, [labels[i]]);
+      if (table) return table;
+      var direct = pickLabeledAmountSingle(text, labels[i]);
+      if (direct) return direct;
+    }
+    return "";
+  }
+
+  // ヘッダー行（例:「税抜合計金額 課税対象金額 消費税 ご請求金額」）と
+  // その下の数値行（例:「\1,249,013 \1,249,013 \124,901 \1,373,914」）が
+  // 別々の行に分かれている表形式のPDF向けに、列位置を対応させて値を取得する
+  function pickFromColumnTable(text, labels) {
+    var lines = text.split("\n");
+    for (var li = 0; li < labels.length; li++) {
+      var labelPattern = new RegExp(spacedLabel(labels[li]));
+      for (var i = 0; i < lines.length; i++) {
+        var headerTokens = lines[i].split(/\s{2,}/).map(function (t) { return t.trim(); }).filter(Boolean);
+        if (headerTokens.length < 2) continue;
+        var colIndex = headerTokens.findIndex(function (t) { return labelPattern.test(t); });
+        if (colIndex === -1) continue;
+        for (var j = i + 1; j < Math.min(i + 6, lines.length); j++) {
+          var valueTokens = lines[j].split(/\s{2,}/).map(function (t) { return t.trim(); }).filter(Boolean);
+          if (valueTokens.length !== headerTokens.length) continue;
+          var isAllNumeric = valueTokens.every(function (t) { return /^[¥￥\\]?-?[0-9][0-9,]*$/.test(t); });
+          if (!isAllNumeric) continue;
+          var raw = valueTokens[colIndex].replace(/[¥￥\\]/g, "").replace(/,/g, "");
+          if (/^-?\d+$/.test(raw) && raw !== "0") return Math.abs(Number(raw)).toLocaleString("ja-JP");
+        }
+      }
+    }
+    return "";
+  }
+
+  // 「税抜金額  消費税額  合計金額」のように、ラベルが無く3つの数値が
+  // 横に並び、かつ 前2つの合計が3つ目に一致する（=小計+税=合計）行を
+  // 探す最終手段のフォールバック。見つかった場合は {tax, amount} を返す
+  function pickTaxAndAmountByArithmetic(text) {
+    var re = /([0-9][0-9,]{2,})\s+([0-9][0-9,]{1,})\s+([0-9][0-9,]{2,})(?!\s*[0-9])/g;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      var a = parseInt(m[1].replace(/,/g, ""), 10);
+      var b = parseInt(m[2].replace(/,/g, ""), 10);
+      var c = parseInt(m[3].replace(/,/g, ""), 10);
+      if (a > 0 && b > 0 && c > 0 && b < a && Math.abs(a + b - c) <= 1) {
+        return { tax: b.toLocaleString("ja-JP"), amount: c.toLocaleString("ja-JP") };
+      }
+    }
+    return null;
+  }
+
+  function pickLabeledDate(text, labels) {
+    for (var i = 0; i < labels.length; i++) {
+      var label = spacedLabel(labels[i]);
+      var re = new RegExp(label + CROSS_LINE_GAP + "(" + DATE_PATTERN_SRC + ")", "");
+      var m = text.match(re);
+      if (m && m[1]) {
+        var norm = normalizeDate(m[1]);
+        if (norm) return norm;
+      }
+    }
+    return "";
+  }
+
+  var DATE_PATTERN_SRC =
+    "(?:令和|平成|昭和)\\s*\\d{1,2}\\s*年\\s*\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日" +
+    "|\\d{4}\\s*年\\s*\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日" +
+    "|\\d{4}[/\\-]\\d{1,2}[/\\-]\\d{1,2}";
+
+  var DATE_PATTERN = new RegExp(DATE_PATTERN_SRC);
+
+  function firstDateInText(text) {
+    var m = text.match(DATE_PATTERN);
+    return m ? m[0] : "";
+  }
+
+  var ERA_START_YEAR = { "令和": 2018, "平成": 1988, "昭和": 1925 };
+
+  function normalizeDate(raw) {
+    if (!raw) return "";
+    raw = raw.trim();
+
+    var eraMatch = raw.match(/(令和|平成|昭和)\s*(\d{1,2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+    if (eraMatch) {
+      var era = eraMatch[1];
+      var eraYear = parseInt(eraMatch[2], 10);
+      var year = ERA_START_YEAR[era] + eraYear;
+      var month = parseInt(eraMatch[3], 10);
+      var day = parseInt(eraMatch[4], 10);
+      return pad4(year) + "/" + pad2(month) + "/" + pad2(day);
+    }
+
+    var ymd = raw.match(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+    if (ymd) return pad4(+ymd[1]) + "/" + pad2(+ymd[2]) + "/" + pad2(+ymd[3]);
+
+    var slash = raw.match(/(\d{4})[/\-](\d{1,2})[/\-](\d{1,2})/);
+    if (slash) return pad4(+slash[1]) + "/" + pad2(+slash[2]) + "/" + pad2(+slash[3]);
+
+    return "";
+  }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function pad4(n) { return String(n).padStart(4, "0"); }
+
+  // ---- テーブル描画 ----
+
+  var COLUMN_LABELS = {
+    fileName: "ファイル名",
+    vendor: "取引先",
+    invoiceDate: "請求日",
+    amount: "請求額",
+    tax: "消費税額",
+    paymentMethod: "振込・引落",
+    dueDate: "支払希望日",
+    summary: "摘要",
+    remark: "備考"
+  };
+
+  function renderTable() {
+    el.resultBody.innerHTML = "";
+    state.rows.forEach(function (row, idx) {
+      var tr = document.createElement("tr");
+      COLUMNS.forEach(function (col) {
+        var td = document.createElement("td");
+        td.textContent = row[col] || "";
+        td.contentEditable = "true";
+        td.className = col === "fileName" ? "col-file" : (col === "remark" ? "col-remark" : "");
+        td.addEventListener("input", function () {
+          state.rows[idx][col] = td.textContent;
+        });
+        tr.appendChild(td);
+      });
+      var actionTd = document.createElement("td");
+      actionTd.className = "row-actions";
+      var delBtn = document.createElement("button");
+      delBtn.textContent = "削除";
+      delBtn.addEventListener("click", function () {
+        state.rows.splice(idx, 1);
+        renderTable();
+      });
+      actionTd.appendChild(delBtn);
+      tr.appendChild(actionTd);
+      el.resultBody.appendChild(tr);
+    });
+    el.btnDownload.disabled = state.rows.length === 0;
+  }
+
+  function downloadExcel() {
+    var header = COLUMNS.map(function (c) { return COLUMN_LABELS[c]; });
+    var data = [header].concat(state.rows.map(function (row) {
+      return COLUMNS.map(function (c) { return row[c] || " "; });
+    }));
+    var ws = window.XLSX.utils.aoa_to_sheet(data);
+    ws["!cols"] = [
+      { wch: 30 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 12 },
+      { wch: 12 }, { wch: 14 }, { wch: 24 }, { wch: 20 }
+    ];
+    var wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, "請求書一覧");
+
+    var now = new Date();
+    var stamp = now.getFullYear() + pad2(now.getMonth() + 1) + pad2(now.getDate()) +
+      "_" + pad2(now.getHours()) + pad2(now.getMinutes());
+    window.XLSX.writeFile(wb, "請求書一覧_" + stamp + ".xlsx");
+  }
+
+  renderTable();
+})();
+</script>
+
+</body>
+</html>

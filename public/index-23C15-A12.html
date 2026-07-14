@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>請求書 → Excel変換ツール（AI読取版）</title>
+<style>
+  :root {
+    --main-color: #2b5c8a;
+    --bg-color: #f4f6f8;
+    --border-color: #d5dbe0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", "Meiryo", "Hiragino Kaku Gothic ProN", sans-serif;
+    margin: 0;
+    background: var(--bg-color);
+    color: #222;
+  }
+  header {
+    background: var(--main-color);
+    color: #fff;
+    padding: 18px 28px;
+  }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; opacity: 0.9; }
+  main {
+    max-width: 1400px;
+    margin: 24px auto;
+    padding: 0 20px 60px;
+  }
+  .panel {
+    background: #fff;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .panel h2 {
+    margin-top: 0;
+    font-size: 16px;
+    border-left: 4px solid var(--main-color);
+    padding-left: 8px;
+  }
+  .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  button {
+    background: var(--main-color);
+    color: #fff;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover { background: #1e4666; }
+  button:disabled { background: #9aa7b0; cursor: not-allowed; }
+  button.secondary { background: #6c757d; }
+  button.secondary:hover { background: #545b62; }
+  input[type="file"] { display: none; }
+  .note {
+    font-size: 12.5px;
+    color: #555;
+    line-height: 1.6;
+  }
+  .note strong { color: #b23; }
+  #status { font-size: 13px; color: #444; white-space: pre-wrap; margin-top: 10px; }
+  progress { width: 100%; height: 10px; margin-top: 8px; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 13px;
+    background: #fff;
+  }
+  th, td {
+    border: 1px solid var(--border-color);
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #eaf0f5;
+    position: sticky;
+    top: 0;
+    white-space: nowrap;
+  }
+  td[contenteditable="true"] {
+    min-width: 90px;
+  }
+  td[contenteditable="true"]:focus {
+    outline: 2px solid var(--main-color);
+    background: #fffdf0;
+  }
+  .table-wrap {
+    max-height: 560px;
+    overflow: auto;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+  }
+  .col-file { color: #777; font-size: 12px; max-width: 220px; word-break: break-all; }
+  .col-remark { color: #b23; font-size: 12px; max-width: 180px; }
+  .row-actions button {
+    padding: 3px 8px;
+    font-size: 12px;
+    background: #c0392b;
+  }
+  .row-actions button:hover { background: #922b21; }
+  footer {
+    text-align: center;
+    font-size: 12px;
+    color: #888;
+    padding: 20px 0 40px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>請求書 → Excel変換ツール（AI読取版）</h1>
+  <p>フォルダ内の請求書PDFをClaude（claude -p）に読ませて項目を抽出し、Excel表としてダウンロードします。PDFはこのPC上のローカルサーバーで処理され、外部には送信されません。</p>
+</header>
+
+<main>
+
+  <div class="panel">
+    <h2>1. フォルダを選択</h2>
+    <div class="controls">
+      <button id="btnSelectFolder">フォルダを選択...</button>
+      <input type="file" id="folderInput" webkitdirectory directory multiple />
+      <span id="folderSummary" class="note"></span>
+    </div>
+    <p class="note">
+      対応形式：PDF (.pdf) のみ。<br>
+      ※ 読み取りには Claude Code (<code>claude -p</code>) を使用します。事前に <code>claude</code> にログインしておく必要があります。<br>
+      ※ 画像を含むPDFやレイアウトが複雑なPDFでも、AIが内容を理解して抽出を試みます。<br>
+      ※ 抽出結果は自動判定のため誤りを含む場合があります。表は直接クリックして修正できます（Excel出力前に必ずご確認ください）。<br>
+      ※ 読み取れなかった項目・失敗したファイルは空欄になり、備考欄にエラー内容が表示されます。
+    </p>
+  </div>
+
+  <div class="panel">
+    <h2>2. 読み込み状況</h2>
+    <div class="controls">
+      <button id="btnProcess" disabled>読み込み・抽出を実行</button>
+      <button id="btnClear" class="secondary">クリア</button>
+    </div>
+    <progress id="progressBar" value="0" max="1" style="display:none;"></progress>
+    <div id="status">フォルダを選択してください。</div>
+  </div>
+
+  <div class="panel">
+    <h2>3. 抽出結果（クリックして編集可能）</h2>
+    <div class="controls" style="margin-bottom:12px;">
+      <button id="btnAddRow" class="secondary">行を追加</button>
+      <button id="btnDownload" disabled>Excelダウンロード</button>
+      <span class="note">列：ファイル名 / 取引先 / 請求日 / 請求額 / 消費税額 / 振込・引落 / 支払希望日 / 摘要 / 備考</span>
+    </div>
+    <div class="table-wrap">
+      <table id="resultTable">
+        <thead>
+          <tr>
+            <th>ファイル名</th>
+            <th>取引先</th>
+            <th>請求日</th>
+            <th>請求額</th>
+            <th>消費税額</th>
+            <th>振込・引落</th>
+            <th>支払希望日</th>
+            <th>摘要</th>
+            <th>備考</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="resultBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<footer>請求書 → Excel変換ツール（AI読取版・ローカルサーバー方式）</footer>
+
+<script src="/xlsx.full.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var COLUMNS = ["fileName", "vendor", "invoiceDate", "amount", "tax", "paymentMethod", "dueDate", "summary", "remark"];
+
+  var state = {
+    files: [],
+    rows: []
+  };
+
+  var el = {
+    btnSelectFolder: document.getElementById("btnSelectFolder"),
+    folderInput: document.getElementById("folderInput"),
+    folderSummary: document.getElementById("folderSummary"),
+    btnProcess: document.getElementById("btnProcess"),
+    btnClear: document.getElementById("btnClear"),
+    btnDownload: document.getElementById("btnDownload"),
+    btnAddRow: document.getElementById("btnAddRow"),
+    status: document.getElementById("status"),
+    progressBar: document.getElementById("progressBar"),
+    resultBody: document.getElementById("resultBody")
+  };
+
+  el.btnSelectFolder.addEventListener("click", function () {
+    el.folderInput.click();
+  });
+
+  el.folderInput.addEventListener("change", function (e) {
+    var all = Array.from(e.target.files || []);
+    var files = all.filter(function (f) { return /\.pdf$/i.test(f.name); });
+    state.files = files;
+    if (files.length === 0) {
+      el.folderSummary.textContent = "PDFファイルが見つかりませんでした（" + all.length + " 件中）。";
+      el.btnProcess.disabled = true;
+    } else {
+      el.folderSummary.textContent = files.length + " 件のPDFを検出しました（対象外 " + (all.length - files.length) + " 件を除く）。";
+      el.btnProcess.disabled = false;
+    }
+    el.status.textContent = "「読み込み・抽出を実行」を押してください。";
+  });
+
+  el.btnClear.addEventListener("click", function () {
+    state.files = [];
+    state.rows = [];
+    el.folderInput.value = "";
+    el.folderSummary.textContent = "";
+    el.status.textContent = "フォルダを選択してください。";
+    el.btnProcess.disabled = true;
+    el.btnDownload.disabled = true;
+    el.progressBar.style.display = "none";
+    renderTable();
+  });
+
+  el.btnAddRow.addEventListener("click", function () {
+    state.rows.push(emptyRow(""));
+    renderTable();
+  });
+
+  el.btnProcess.addEventListener("click", function () {
+    runProcessing();
+  });
+
+  el.btnDownload.addEventListener("click", function () {
+    downloadExcel();
+  });
+
+  function emptyRow(fileName) {
+    return {
+      fileName: fileName || "",
+      vendor: "",
+      invoiceDate: "",
+      amount: "",
+      tax: "",
+      paymentMethod: "",
+      dueDate: "",
+      summary: "",
+      remark: ""
+    };
+  }
+
+  function setStatus(text) {
+    el.status.textContent = text;
+  }
+
+  async function runProcessing() {
+    el.btnProcess.disabled = true;
+    el.btnDownload.disabled = true;
+    state.rows = [];
+    var files = state.files;
+    el.progressBar.style.display = "block";
+    el.progressBar.max = files.length;
+    el.progressBar.value = 0;
+
+    var errCount = 0;
+
+    for (var i = 0; i < files.length; i++) {
+      var file = files[i];
+      var displayName = file.webkitRelativePath || file.name;
+      setStatus("AIが読み取り中 (" + (i + 1) + " / " + files.length + ")：" + displayName + "\n（1ファイルあたり数十秒かかる場合があります）");
+      try {
+        var row = await extractViaServer(file, displayName);
+        state.rows.push(row);
+        if (row.remark) errCount++;
+      } catch (err) {
+        var r = emptyRow(displayName);
+        r.remark = "通信エラー: " + (err && err.message ? err.message : String(err));
+        state.rows.push(r);
+        errCount++;
+      }
+      el.progressBar.value = i + 1;
+      renderTable();
+    }
+
+    setStatus(
+      "完了しました。" + files.length + " ファイルを処理しました。" +
+      (errCount ? "\n" + errCount + " 件でエラー・抽出漏れがありました。備考欄をご確認ください。" : "") +
+      "\n内容を確認し、必要に応じて表を直接編集してから Excel をダウンロードしてください。"
+    );
+    el.btnProcess.disabled = false;
+    el.btnDownload.disabled = state.rows.length === 0;
+  }
+
+  async function extractViaServer(file, displayName) {
+    var res = await fetch("/extract", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/pdf",
+        "X-File-Name": encodeURIComponent(displayName)
+      },
+      body: file
+    });
+    var data = await res.json();
+    var row = emptyRow(displayName);
+    if (data.error) {
+      row.remark = data.error;
+      return row;
+    }
+    var f = data.fields || {};
+    row.vendor = f.vendor || "";
+    row.invoiceDate = f.invoiceDate || "";
+    row.amount = f.amount || "";
+    row.tax = f.tax || "";
+    row.paymentMethod = f.paymentMethod || "";
+    row.dueDate = f.dueDate || "";
+    row.summary = f.summary || "";
+    return row;
+  }
+
+  function renderTable() {
+    el.resultBody.innerHTML = "";
+    state.rows.forEach(function (row, idx) {
+      var tr = document.createElement("tr");
+      COLUMNS.forEach(function (col) {
+        var td = document.createElement("td");
+        td.textContent = row[col] || "";
+        td.contentEditable = "true";
+        td.className = col === "fileName" ? "col-file" : (col === "remark" ? "col-remark" : "");
+        td.addEventListener("input", function () {
+          state.rows[idx][col] = td.textContent;
+        });
+        tr.appendChild(td);
+      });
+      var actionTd = document.createElement("td");
+      actionTd.className = "row-actions";
+      var delBtn = document.createElement("button");
+      delBtn.textContent = "削除";
+      delBtn.addEventListener("click", function () {
+        state.rows.splice(idx, 1);
+        renderTable();
+      });
+      actionTd.appendChild(delBtn);
+      tr.appendChild(actionTd);
+      el.resultBody.appendChild(tr);
+    });
+    el.btnDownload.disabled = state.rows.length === 0;
+  }
+
+  var COLUMN_LABELS = {
+    fileName: "ファイル名",
+    vendor: "取引先",
+    invoiceDate: "請求日",
+    amount: "請求額",
+    tax: "消費税額",
+    paymentMethod: "振込・引落",
+    dueDate: "支払希望日",
+    summary: "摘要",
+    remark: "備考"
+  };
+
+  function downloadExcel() {
+    var header = COLUMNS.map(function (c) { return COLUMN_LABELS[c]; });
+    var data = [header].concat(state.rows.map(function (row) {
+      return COLUMNS.map(function (c) { return row[c] || " "; });
+    }));
+    var ws = window.XLSX.utils.aoa_to_sheet(data);
+    ws["!cols"] = [
+      { wch: 30 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 12 },
+      { wch: 12 }, { wch: 14 }, { wch: 24 }, { wch: 20 }
+    ];
+    var wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, "請求書一覧");
+
+    var now = new Date();
+    var stamp = now.getFullYear() + pad2(now.getMonth() + 1) + pad2(now.getDate()) +
+      "_" + pad2(now.getHours()) + pad2(now.getMinutes());
+    window.XLSX.writeFile(wb, "請求書一覧_" + stamp + ".xlsx");
+  }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+  renderTable();
+})();
+</script>
+
+</body>
+</html>

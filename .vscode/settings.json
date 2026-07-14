@@ -1,0 +1,27 @@
+{
+  // 文字コードは UTF-8 固定（日本語の文字化け防止）
+  "files.encoding": "utf8",
+  "files.eol": "\r\n",
+
+  // .bat / .vbs は Shift_JIS になりがちなので個別指定
+  "[bat]": { "files.encoding": "shiftjis" },
+  "[vbs]": { "files.encoding": "shiftjis" },
+
+  // 検索・エクスプローラーから除外して見やすく＆高速に
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/_legacy_browser_version": true,
+    "**/package-lock.json": true
+  },
+  "files.exclude": {
+    "**/node_modules": true
+  },
+
+  // 保存時に自動整形（お好みで）
+  "editor.formatOnSave": false,
+  "editor.tabSize": 2,
+
+  // このプロジェクトは CommonJS
+  "javascript.preferences.importModuleSpecifier": "relative"
+}

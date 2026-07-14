@@ -1,0 +1,8 @@
+{
+  // このフォルダを開いたときに「おすすめ拡張機能」として提案されます
+  "recommendations": [
+    "dbaeumer.vscode-eslint",
+    "esbenp.prettier-vscode",
+    "christian-kohler.npm-intellisense"
+  ]
+}

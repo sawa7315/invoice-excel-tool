@@ -1,0 +1,18 @@
+{
+  "name": "invoice-excel-tool",
+  "version": "2.0.0",
+  "description": "請求書PDFをヘッドレスClaude Codeが読み取り、Excel表にまとめるツール",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^4.22.2",
+    "pdfjs-dist": "^3.11.174",
+    "xlsx": "^0.18.5"
+  }
+}

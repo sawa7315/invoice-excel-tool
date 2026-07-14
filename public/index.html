@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>請求書 → Excel変換ツール</title>
+<style>
+  :root {
+    --main-color: #2b5c8a;
+    --bg-color: #f4f6f8;
+    --border-color: #d5dbe0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", "Meiryo", "Hiragino Kaku Gothic ProN", sans-serif;
+    margin: 0;
+    background: var(--bg-color);
+    color: #222;
+  }
+  header {
+    background: var(--main-color);
+    color: #fff;
+    padding: 18px 28px;
+  }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; opacity: 0.9; }
+  main {
+    max-width: 1400px;
+    margin: 24px auto;
+    padding: 0 20px 60px;
+  }
+  .panel {
+    background: #fff;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .panel h2 {
+    margin-top: 0;
+    font-size: 16px;
+    border-left: 4px solid var(--main-color);
+    padding-left: 8px;
+  }
+  .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  input[type="text"] {
+    flex: 1;
+    min-width: 320px;
+    padding: 9px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    font-size: 14px;
+  }
+  button {
+    background: var(--main-color);
+    color: #fff;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover { background: #1e4666; }
+  button:disabled { background: #9aa7b0; cursor: not-allowed; }
+  button.secondary { background: #6c757d; }
+  button.secondary:hover { background: #545b62; }
+  .note {
+    font-size: 12.5px;
+    color: #555;
+    line-height: 1.6;
+  }
+  .note strong { color: #b23; }
+  #status { font-size: 13px; color: #444; white-space: pre-wrap; margin-top: 10px; }
+  progress { width: 100%; height: 10px; margin-top: 8px; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 13px;
+    background: #fff;
+  }
+  th, td {
+    border: 1px solid var(--border-color);
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #eaf0f5;
+    position: sticky;
+    top: 0;
+    white-space: nowrap;
+  }
+  td[contenteditable="true"] {
+    min-width: 90px;
+  }
+  td[contenteditable="true"]:focus {
+    outline: 2px solid var(--main-color);
+    background: #fffdf0;
+  }
+  .table-wrap {
+    max-height: 560px;
+    overflow: auto;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+  }
+  .col-file { color: #777; font-size: 12px; max-width: 220px; word-break: break-all; }
+  .col-remark { color: #b23; font-size: 12px; max-width: 180px; }
+  .row-actions button {
+    padding: 3px 8px;
+    font-size: 12px;
+    background: #c0392b;
+  }
+  .row-actions button:hover { background: #922b21; }
+  footer {
+    text-align: center;
+    font-size: 12px;
+    color: #888;
+    padding: 20px 0 40px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>請求書 → Excel変換ツール</h1>
+  <p>フォルダ内のPDF請求書を、ヘッドレスClaude Codeが1件ずつ直接読み取り、Excel表としてまとめます。</p>
+</header>
+
+<main>
+
+  <div class="panel" id="panelYM">
+    <h2>0. 処理年月を選択 <span style="color:#b23;font-size:13px;">（必須）</span></h2>
+    <div class="controls">
+      <label class="note" style="white-space:nowrap;">処理年月：</label>
+      <select id="procYear" style="padding:8px 10px;border:1px solid var(--border-color);border-radius:6px;font-size:14px;">
+        <option value="">-- 年 --</option>
+      </select>
+      <span class="note">年</span>
+      <select id="procMonth" style="padding:8px 10px;border:1px solid var(--border-color);border-radius:6px;font-size:14px;">
+        <option value="">-- 月 --</option>
+        <option value="01">1月</option><option value="02">2月</option><option value="03">3月</option>
+        <option value="04">4月</option><option value="05">5月</option><option value="06">6月</option>
+        <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
+        <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
+      </select>
+      <span class="note">月</span>
+      <span id="ymNote" class="note" style="color:#b23;"></span>
+    </div>
+    <p class="note">
+      ※ 支払希望日が土・日・祝日の場合は直前の営業日に自動調整されます。<br>
+      ※ 請求書から支払希望日が読み取れなかった場合は、処理年月の翌月末日（営業日調整済み）を設定します。
+    </p>
+  </div>
+
+  <div class="panel">
+    <h2>1. フォルダを指定</h2>
+    <div class="controls">
+      <button id="btnPickFolder" class="secondary">フォルダを選択...</button>
+      <input type="text" id="folderPath" placeholder="請求書PDFが入っているフォルダのパスを入力（例: C:\...\伝票チェック\PDF）" />
+      <button id="btnListFiles">一覧を取得</button>
+      <span id="folderSummary" class="note"></span>
+    </div>
+    <p class="note">
+      対応形式：PDF (.pdf) のみ。<br>
+      ※ まずローカル解析（無料・高速）を試し、主要項目が読み取れなかった場合のみAI（ヘッドレスClaude Code）で補完します。<br>
+      ※ AI補完はテキスト抽出コマンドやOCRを使わず、Read ツールでPDFを直接開いて読み取ります。<br>
+      ※ AI補完が未ログインの場合はエラーになります。事前にターミナルで <code>claude auth login</code> を実行してください。
+    </p>
+  </div>
+
+  <div class="panel">
+    <h2>2. 読み込み状況</h2>
+    <div class="controls">
+      <button id="btnProcess" disabled>読み込み・抽出を実行</button>
+      <button id="btnClear" class="secondary">クリア</button>
+      <label class="note" style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+        <input type="checkbox" id="useAI" checked />
+        主要項目が読み取れない場合にAI（ヘッドレスClaude Code）で補完する（費用が発生します）
+      </label>
+    </div>
+    <progress id="progressBar" value="0" max="1" style="display:none;"></progress>
+    <div id="status">フォルダを指定して「一覧を取得」を押してください。</div>
+  </div>
+
+  <div class="panel">
+    <h2>3. 抽出結果（クリックして編集可能）</h2>
+    <div class="controls" style="margin-bottom:12px;">
+      <button id="btnAddRow" class="secondary">行を追加</button>
+      <button id="btnDownload" disabled>Excelダウンロード</button>
+      <span class="note">列：ファイル名 / 取引先 / 請求日 / 請求額 / 消費税額 / 振込・引落 / 支払希望日 / 摘要 / 備考</span>
+    </div>
+    <div class="table-wrap">
+      <table id="resultTable">
+        <thead>
+          <tr>
+            <th>ファイル名</th>
+            <th>取引先</th>
+            <th>請求日</th>
+            <th>請求額</th>
+            <th>消費税額</th>
+            <th>振込・引落</th>
+            <th>支払希望日</th>
+            <th>摘要</th>
+            <th>備考</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="resultBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  請求書 → Excel変換ツール（ヘッドレスClaude Code版）
+  &nbsp;｜&nbsp;
+  <button id="btnShutdown" style="background:#888; font-size:12px; padding:4px 12px; border-radius:4px; border:none; color:#fff; cursor:pointer;">サーバーを停止して終了</button>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var COLUMNS = ["fileName", "vendor", "invoiceDate", "amount", "tax", "paymentMethod", "dueDate", "summary", "remark"];
+
+  var state = {
+    files: [],
+    rows: []
+  };
+
+  var el = {
+    procYear: document.getElementById("procYear"),
+    procMonth: document.getElementById("procMonth"),
+    ymNote: document.getElementById("ymNote"),
+    folderPath: document.getElementById("folderPath"),
+    btnPickFolder: document.getElementById("btnPickFolder"),
+    btnListFiles: document.getElementById("btnListFiles"),
+    folderSummary: document.getElementById("folderSummary"),
+    btnProcess: document.getElementById("btnProcess"),
+    btnClear: document.getElementById("btnClear"),
+    btnDownload: document.getElementById("btnDownload"),
+    btnAddRow: document.getElementById("btnAddRow"),
+    useAI: document.getElementById("useAI"),
+    status: document.getElementById("status"),
+    progressBar: document.getElementById("progressBar"),
+    resultBody: document.getElementById("resultBody")
+  };
+
+  // ── 日付・祝日ユーティリティ ──────────────────────────────
+  function pad2(n) { return n < 10 ? "0" + n : "" + n; }
+
+  function parseYMD(s) {
+    if (!s) return null;
+    var m = /(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/.exec(s);
+    if (!m) return null;
+    var dt = new Date(+m[1], +m[2] - 1, +m[3]);
+    return isNaN(dt.getTime()) ? null : dt;
+  }
+
+  function fmtYMD(dt) {
+    return dt.getFullYear() + "/" + pad2(dt.getMonth() + 1) + "/" + pad2(dt.getDate());
+  }
+
+  var _hCache = {};
+  function japanHolidays(year) {
+    if (_hCache[year]) return _hCache[year];
+    var h = {};
+
+    function mark(y, mo, d) {
+      var dt = new Date(y, mo - 1, d);
+      if (dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d) h[fmtYMD(dt)] = true;
+    }
+    function nthMon(y, mo, n) {
+      var dt = new Date(y, mo - 1, 1), cnt = 0;
+      while (dt.getMonth() === mo - 1) {
+        if (dt.getDay() === 1 && ++cnt === n) return dt.getDate();
+        dt.setDate(dt.getDate() + 1);
+      }
+      return 1;
+    }
+
+    mark(year, 1, 1);                              // 元日
+    mark(year, 1, nthMon(year, 1, 2));             // 成人の日
+    mark(year, 2, 11);                             // 建国記念の日
+    if (year >= 2020) mark(year, 2, 23);           // 天皇誕生日
+    var sp = Math.floor(20.8431 + 0.242194 * (year - 1980) - Math.floor((year - 1980) / 4));
+    mark(year, 3, sp);                             // 春分の日
+    mark(year, 4, 29);                             // 昭和の日
+    mark(year, 5, 3);                              // 憲法記念日
+    mark(year, 5, 4);                              // みどりの日
+    mark(year, 5, 5);                              // こどもの日
+    mark(year, 7, nthMon(year, 7, 3));             // 海の日
+    if (year >= 2016) mark(year, 8, 11);           // 山の日
+    mark(year, 9, nthMon(year, 9, 3));             // 敬老の日
+    var au = Math.floor(23.2488 + 0.242194 * (year - 1980) - Math.floor((year - 1980) / 4));
+    mark(year, 9, au);                             // 秋分の日
+    mark(year, 10, nthMon(year, 10, 2));           // スポーツの日
+    mark(year, 11, 3);                             // 文化の日
+    mark(year, 11, 23);                            // 勤労感謝の日
+
+    // 振替休日：祝日が日曜 → 翌月曜（それも祝日なら翌々日…）
+    Object.keys(h).slice().forEach(function (s) {
+      var dt = parseYMD(s);
+      if (dt && dt.getDay() === 0) {
+        var nx = new Date(dt);
+        nx.setDate(nx.getDate() + 1);
+        while (h[fmtYMD(nx)]) nx.setDate(nx.getDate() + 1);
+        h[fmtYMD(nx)] = true;
+      }
+    });
+
+    // 国民の休日：祝日に挟まれた平日
+    var leap = (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0));
+    var mdays = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    for (var mo = 1; mo <= 12; mo++) {
+      for (var d = 2; d <= mdays[mo - 1] - 1; d++) {
+        var dt = new Date(year, mo - 1, d);
+        if (dt.getDay() !== 0 && dt.getDay() !== 6 && !h[fmtYMD(dt)]) {
+          var prev = new Date(year, mo - 1, d - 1);
+          var next = new Date(year, mo - 1, d + 1);
+          if (h[fmtYMD(prev)] && h[fmtYMD(next)]) h[fmtYMD(dt)] = true;
+        }
+      }
+    }
+
+    _hCache[year] = h;
+    return h;
+  }
+
+  function isNonBizDay(dt) {
+    var day = dt.getDay();
+    if (day === 0 || day === 6) return true;
+    return !!japanHolidays(dt.getFullYear())[fmtYMD(dt)];
+  }
+
+  function adjustToPrevBizDay(dateStr) {
+    var dt = parseYMD(dateStr);
+    if (!dt) return dateStr;
+    while (isNonBizDay(dt)) dt.setDate(dt.getDate() - 1);
+    return fmtYMD(dt);
+  }
+
+  function dueDateFallback(procYM) {
+    var parts = procYM.split("/");
+    var y = +parts[0], m = +parts[1] + 1;
+    if (m > 12) { m = 1; y++; }
+    var dt = new Date(y, m, 0); // 翌月末日
+    while (isNonBizDay(dt)) dt.setDate(dt.getDate() - 1);
+    return fmtYMD(dt);
+  }
+  // ─────────────────────────────────────────────────────────
+
+  function setStatus(text) {
+    el.status.textContent = text;
+  }
+
+  function emptyRow(fileName) {
+    return {
+      fileName: fileName || "",
+      vendor: "", invoiceDate: "", amount: "", tax: "",
+      paymentMethod: "", dueDate: "", summary: "", remark: ""
+    };
+  }
+
+  el.btnPickFolder.addEventListener("click", async function () {
+    setStatus("フォルダ選択ダイアログを開いています...");
+    el.btnPickFolder.disabled = true;
+    try {
+      var res = await fetch("/api/pick-folder", { method: "POST" });
+      var data = await res.json();
+      if (data.folderPath) {
+        el.folderPath.value = data.folderPath;
+        setStatus("「一覧を取得」を押してください。");
+      } else {
+        setStatus("フォルダの選択をキャンセルしました。");
+      }
+    } catch (e) {
+      setStatus("エラー: " + e.message);
+    } finally {
+      el.btnPickFolder.disabled = false;
+    }
+  });
+
+  el.btnListFiles.addEventListener("click", async function () {
+    var folderPath = el.folderPath.value.trim();
+    if (!folderPath) {
+      setStatus("フォルダパスを入力してください。");
+      return;
+    }
+    setStatus("フォルダを確認中...");
+    el.btnListFiles.disabled = true;
+    try {
+      var res = await fetch("/api/list-pdfs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderPath: folderPath })
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        setStatus("エラー: " + data.error);
+        el.folderSummary.textContent = "";
+        el.btnProcess.disabled = true;
+        return;
+      }
+      state.files = data.files;
+      if (data.files.length === 0) {
+        el.folderSummary.textContent = "PDFファイルが見つかりませんでした（対象外 " + data.skippedCount + " 件）。";
+        el.btnProcess.disabled = true;
+      } else {
+        el.folderSummary.textContent = data.files.length + " 件のPDFを検出しました（対象外 " + data.skippedCount + " 件を除く）。";
+        el.btnProcess.disabled = false;
+      }
+      setStatus("「読み込み・抽出を実行」を押してください。");
+    } catch (e) {
+      setStatus("エラー: " + e.message);
+    } finally {
+      el.btnListFiles.disabled = false;
+    }
+  });
+
+  el.btnClear.addEventListener("click", function () {
+    state.files = [];
+    state.rows = [];
+    el.folderPath.value = "";
+    el.folderSummary.textContent = "";
+    setStatus("フォルダを指定して「一覧を取得」を押してください。");
+    el.btnProcess.disabled = true;
+    el.btnDownload.disabled = true;
+    el.progressBar.style.display = "none";
+    renderTable();
+  });
+
+  el.btnAddRow.addEventListener("click", function () {
+    state.rows.push(emptyRow(""));
+    renderTable();
+  });
+
+  el.btnProcess.addEventListener("click", function () {
+    runProcessing();
+  });
+
+  el.btnDownload.addEventListener("click", function () {
+    downloadExcel();
+  });
+
+  async function runProcessing() {
+    var procY = el.procYear.value, procM = el.procMonth.value;
+    if (!procY || !procM) {
+      el.ymNote.textContent = "← 処理年月を選択してください";
+      el.procYear.focus();
+      return;
+    }
+    el.ymNote.textContent = "";
+    var procYM = procY + "/" + procM;
+
+    el.btnProcess.disabled = true;
+    el.btnDownload.disabled = true;
+    state.rows = [];
+    var files = state.files;
+    el.progressBar.style.display = "block";
+    el.progressBar.max = files.length;
+    el.progressBar.value = 0;
+
+    var errorCount = 0;
+    var localCount = 0;
+    var aiCount = 0;
+    var useAI = el.useAI.checked;
+
+    for (var i = 0; i < files.length; i++) {
+      var file = files[i];
+      setStatus("処理中 (" + (i + 1) + " / " + files.length + ")：" + file.name + "\nまずローカル解析を試しています（無料・高速）...");
+      try {
+        var res = await fetch("/api/extract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: file.path, name: file.name, useAI: useAI })
+        });
+        var data = await res.json();
+        if (data.row) {
+          if (!data.row.dueDate || data.row.dueDate.trim() === "") {
+            data.row.dueDate = dueDateFallback(procYM);
+            data.row.remark = (data.row.remark ? data.row.remark + " / " : "") + "支払希望日未検出→翌月末日設定";
+          } else {
+            var orig = data.row.dueDate.trim();
+            var adj = adjustToPrevBizDay(orig);
+            if (adj !== orig) {
+              data.row.dueDate = adj;
+              data.row.remark = (data.row.remark ? data.row.remark + " / " : "") + "支払希望日調整: " + orig + "→" + adj;
+            }
+          }
+        }
+        state.rows.push(data.row);
+        if (data.error) errorCount++;
+        if (data.source === "local") localCount++;
+        else aiCount++;
+      } catch (err) {
+        var r = emptyRow(file.name);
+        r.remark = "通信エラー: " + err.message;
+        state.rows.push(r);
+        errorCount++;
+      }
+      el.progressBar.value = i + 1;
+      renderTable();
+    }
+
+    setStatus(
+      "完了しました。" + files.length + " ファイルを処理し、" + state.rows.length + " 行を抽出しました。" +
+      "\nローカル解析のみ: " + localCount + " 件（無料） / AI補完: " + aiCount + " 件" +
+      (errorCount ? "\n" + errorCount + " 件でエラーが発生しました。備考列をご確認ください。" : "") +
+      "\n内容を確認し、必要に応じて表を直接編集してから Excel をダウンロードしてください。"
+    );
+    el.btnProcess.disabled = false;
+    el.btnDownload.disabled = state.rows.length === 0;
+  }
+
+  function renderTable() {
+    el.resultBody.innerHTML = "";
+    state.rows.forEach(function (row, idx) {
+      var tr = document.createElement("tr");
+      COLUMNS.forEach(function (col) {
+        var td = document.createElement("td");
+        td.textContent = row[col] || "";
+        td.contentEditable = "true";
+        td.className = col === "fileName" ? "col-file" : (col === "remark" ? "col-remark" : "");
+        td.addEventListener("input", function () {
+          state.rows[idx][col] = td.textContent;
+        });
+        tr.appendChild(td);
+      });
+      var actionTd = document.createElement("td");
+      actionTd.className = "row-actions";
+      var delBtn = document.createElement("button");
+      delBtn.textContent = "削除";
+      delBtn.addEventListener("click", function () {
+        state.rows.splice(idx, 1);
+        renderTable();
+      });
+      actionTd.appendChild(delBtn);
+      tr.appendChild(actionTd);
+      el.resultBody.appendChild(tr);
+    });
+    el.btnDownload.disabled = state.rows.length === 0;
+  }
+
+  async function downloadExcel() {
+    var res = await fetch("/api/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rows: state.rows })
+    });
+    if (!res.ok) {
+      setStatus("Excel生成でエラーが発生しました。");
+      return;
+    }
+    var blob = await res.blob();
+    var disposition = res.headers.get("Content-Disposition") || "";
+    var match = /filename\*=UTF-8''([^;]+)/.exec(disposition);
+    var fileName = match ? decodeURIComponent(match[1]) : "請求書一覧.xlsx";
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  renderTable();
+
+  // 処理年月ドロップダウン初期化
+  (function () {
+    var now = new Date();
+    var thisYear = now.getFullYear();
+    for (var y = thisYear - 2; y <= thisYear + 3; y++) {
+      var opt = document.createElement("option");
+      opt.value = "" + y;
+      opt.textContent = y + "年";
+      if (y === thisYear) opt.selected = true;
+      el.procYear.appendChild(opt);
+    }
+    el.procMonth.value = pad2(now.getMonth() + 1);
+  })();
+
+  document.getElementById("btnShutdown").addEventListener("click", async function () {
+    if (!confirm("サーバーを停止してよいですか？\nブラウザタブは自動で閉じます。")) return;
+    try { await fetch("/api/shutdown", { method: "POST" }); } catch (_) {}
+    window.close();
+  });
+})();
+</script>
+
+</body>
+</html>
