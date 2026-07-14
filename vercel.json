@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/", "destination": "/請求書_Excel変換ツール.html" }
+  ]
+}
